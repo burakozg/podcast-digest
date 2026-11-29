@@ -407,6 +407,7 @@ class TestParsingAndRendering:
         marks = parse(note)
 
         assert marks == {"11 podcasts/episodes/show/note.md": {"read": False, "starred": False}}
+        assert "]]\n  Show · 18 Sep 2026\n\t- [ ] ⭐" in note
 
     def test_indentation_is_not_what_decides_meaning(self) -> None:
         note = "- [x] [[a/b.md|T]] · Show\n  - [x] ⭐\n"

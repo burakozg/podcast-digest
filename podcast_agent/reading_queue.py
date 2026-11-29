@@ -136,12 +136,17 @@ def _day(published_at: str | None) -> str:
 
 
 def _lines(item: Item) -> list[str]:
-    """An item as its two task lines: the item itself, then its star."""
+    """An item as its lines: the task, its show and date below, then its star.
+
+    The middle line is indented to stay inside the task, so it is shown under
+    the title. It carries no box, and :func:`parse` passes over it.
+    """
     box = "x" if item.read_at else " "
     star = "x" if item.starred else " "
     meta = " · ".join(part for part in (item.show, _day(item.published_at)) if part)
     return [
-        f"- [{box}] [[{item.note_path}|{_label(item.title)}]] · {meta}",
+        f"- [{box}] [[{item.note_path}|{_label(item.title)}]]",
+        f"  {meta}",
         f"\t- [{star}] {STAR}",
     ]
 
