@@ -20,9 +20,13 @@ nas_load_env "$PWD" "/share/Container/podcast-digest"
 
 LIFECYCLE=compose
 
+# The name Traefik serves the console under. Only printed after a deploy; the
+# real one belongs in .deploy.env.
+APP_HOST="${APP_HOST:-podcast-digest.example.lan}"
+
 # No LAN address of its own any more — moved to homelab-internal as part of
 # the central-login migration (see homelab-auth/README.md). Reached only
-# through Traefik's podcast-digest.servers.zou route, which is why the checks
+# through Traefik's podcast-digest.example.lan route, which is why the checks
 # below probe via `docker exec traefik-1` rather than curling a URL from here.
 
 # Must match the `image:` in docker-compose.yml, or compose will ignore what we
@@ -102,7 +106,7 @@ do_apply() {
   do_wait_reachable_via_traefik \
     || die "Deployed, but the console is not reachable via Traefik — see above."
   echo
-  echo "done. Console: http://podcast-digest.servers.zou/admin"
+  echo "done. Console: http://${APP_HOST}/admin"
   echo "Logs:  ssh -p $NAS_SSH_PORT $NAS_SSH \"cd '$NAS_APP_DIR' && '$NAS_DOCKER_BIN' compose logs -f podcast-agent\""
 }
 

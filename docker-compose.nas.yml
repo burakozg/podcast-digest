@@ -25,7 +25,7 @@
 # 3. No LAN IP of its own any more, and the base file's host-published :80
 #    is overridden below to loopback-only. Part of the central-login migration
 #    (see homelab-auth/README.md): the agent is reached only through Traefik's
-#    podcast-digest.servers.zou route, which now handles login itself — the
+#    podcast-digest.example.lan route, which now handles login itself — the
 #    app's own PODAGENT_ADMIN_API_KEY check has been removed entirely, so
 #    anything reaching this container directly would be completely open.
 #    Traefik gets there over homelab-internal, a bridge shared with it via

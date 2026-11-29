@@ -537,7 +537,7 @@ def build_app(settings: Settings, *, store: Store | None = None, llm: Any = None
 
     @app.get("/", include_in_schema=False)
     async def root() -> RedirectResponse:
-        """So `podcast-digest.servers.zou/` lands on the console instead of a
+        """So `podcast-digest.example.lan/` lands on the console instead of a
         bare 404 — there was never a route for `/` itself, only `/admin*`."""
         return RedirectResponse(url="/admin")
 

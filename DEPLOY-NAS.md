@@ -16,7 +16,7 @@ is now cloud (OpenRouter is the sole provider for every tier), so nothing about 
 workload requires the Mac.
 
 ```
-        podcast-digest.servers.zou (Traefik, forwardAuth login)
+        podcast-digest.example.lan (Traefik, forwardAuth login)
                      │
               homelab-internal
                      │
@@ -395,7 +395,7 @@ checks use.
 | 5 | Mounts are writable | `ssh -p $P $NAS 'curl -fsS -X POST "http://127.0.0.1:8080/api/v1/runs/digest?dry_run=true"'` |
 | 6 | State survives a restart | `docker compose restart`, then repeat 1–2 |
 
-Browser access goes through Traefik instead, at `http://podcast-digest.servers.zou/admin`
+Browser access goes through Traefik instead, at `http://podcast-digest.example.lan/admin`
 — every path there, `/admin` included, now requires login, so it answers nothing to a
 bare `curl` and is not a substitute for the checks above.
 
@@ -482,7 +482,7 @@ bad trade. The console reports when a restart is pending.
 | `exec format error` | Image built for the wrong architecture. `NAS_PLATFORM=linux/amd64`. |
 | Container exits with `FATAL: invalid configuration` | Read the field paths it lists. `extra="forbid"` means a typo'd key is fatal by design. |
 | Startup refuses: "an openrouter endpoint is active but …" | `PODAGENT_OPENROUTER_API_KEY` is missing from `.env`. It is required as shipped. |
-| `podcast-digest.servers.zou` unreachable, but `ssh ... curl 127.0.0.1:8080/healthz` on the NAS answers | The agent itself is fine — check the container joined `homelab-internal` (`docker network inspect homelab-internal`) and that Traefik's route for it is configured. See homelab-auth. |
+| `podcast-digest.example.lan` unreachable, but `ssh ... curl 127.0.0.1:8080/healthz` on the NAS answers | The agent itself is fine — check the container joined `homelab-internal` (`docker network inspect homelab-internal`) and that Traefik's route for it is configured. See homelab-auth. |
 | Console unreachable even on loopback | `docker compose ps` and the container logs — with no LAN address any more there is no separate "attach failed" case to rule out first. |
 | Permission denied writing digests/work | Bind-mount dirs owned by root because Docker created them. Remove, recreate as the SSH user, restart. |
 | `stages_deferred` in a run summary | The tier's whole chain was unreachable — OpenRouter failed. Work stayed queued; nothing is lost. |
