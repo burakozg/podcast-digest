@@ -68,6 +68,7 @@ _TRAILING = re.compile(r"[\s,]+(inc|inc\.|llc|ltd|ltd\.|corp|corp\.|gmbh|plc)$",
 #: module's own note (and `clippings_topics/topics.py`'s) about why all three
 #: copies have to move together.
 _ALIASES = {
+    "defcon": "def con",
     "huggingface": "hugging face",
     "shiny hunters": "shinyhunters",
     "threat locker": "threatlocker",

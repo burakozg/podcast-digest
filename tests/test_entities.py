@@ -64,6 +64,7 @@ class TestCanonicalisation:
             ("Hugging Face", "HuggingFace"),
             ("Shiny Hunters", "ShinyHunters"),
             ("Threat Locker", "ThreatLocker"),
+            ("DEF CON", "DEFCON"),
         ],
     )
     def test_spellings_of_one_thing_agree(self, a: str, b: str) -> None:
