@@ -106,7 +106,7 @@ do_apply() {
   do_wait_reachable_via_traefik \
     || die "Deployed, but the console is not reachable via Traefik — see above."
   echo
-  echo "done. Console: http://${APP_HOST}/admin"
+  echo "done. Console: https://${APP_HOST}/admin"
   echo "Logs:  ssh -p $NAS_SSH_PORT $NAS_SSH \"cd '$NAS_APP_DIR' && '$NAS_DOCKER_BIN' compose logs -f podcast-agent\""
 }
 

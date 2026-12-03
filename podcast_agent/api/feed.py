@@ -242,8 +242,13 @@ async def feed(request: Request, token: str) -> Response:
     settings = _authorise(request, token)
     store: Store = request.app.state.store
     entries = await describe(settings, store, await narrations(store, settings.output.digest_dir))
-    # Absolute URLs built from the address the player used to get here.
-    base_url = f"{str(request.base_url).rstrip('/')}{PREFIX}/{token}"
+    # Absolute URLs built from the address the player used to get here. TLS ends
+    # at the reverse proxy, which says so in X-Forwarded-Proto: without it the
+    # links would be plain http:// on an https:// address.
+    origin = str(request.base_url).rstrip("/")
+    if request.headers.get("x-forwarded-proto", "").lower() == "https" and origin.startswith("http://"):
+        origin = "https://" + origin[len("http://"):]
+    base_url = f"{origin}{PREFIX}/{token}"
     return Response(render_feed(entries, base_url), media_type="application/rss+xml")
 
 

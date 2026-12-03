@@ -83,6 +83,13 @@ def test_feed_lists_narrated_weeks_newest_first(client: TestClient) -> None:
     assert items[1].findtext("pubDate") == "Fri, 31 Jul 2026 06:00:00 +0000"
 
 
+def test_links_are_https_when_the_proxy_terminated_tls(client: TestClient) -> None:
+    response = client.get(f"{BASE}/feed.xml", headers={"X-Forwarded-Proto": "https"})
+    enclosure = ET.fromstring(response.content).find("channel/item/enclosure")
+    assert enclosure is not None
+    assert enclosure.attrib["url"].startswith(f"https://testserver{BASE}/audio/")
+
+
 def test_a_week_without_themes_keeps_the_plain_wording(client: TestClient) -> None:
     item = _items(client)[0]
 
