@@ -428,8 +428,9 @@
      ["af_heart", "af_bella", "af_nicole", "am_michael", "am_fenrir",
       "bf_emma", "bf_isabella", "bm_george", "bm_lewis"],
      "Kokoro's presets. a = American, b = British; f and m are the speaker."],
-    ["speed", "Speed", "select", ["0.9", "1.0", "1.1", "1.25", "1.5"],
-     "Applied at synthesis, so it is baked into the file. Your player can still change it."],
+    ["speed", "Speed", "speed", null,
+     "Any value from 0.5 to 2.0, such as 0.95. Applied at synthesis, so it is baked " +
+     "into the file. Your player can still change it."],
     ["model", "Model", "text", null,
      "Whatever the server calls its model. Kokoro-FastAPI answers to kokoro."],
     ["response_format", "Format", "select", ["mp3", "opus"],
@@ -449,6 +450,9 @@
         control = `<select data-t="${k}" style="width:100%">${list.map((o) =>
           `<option${String(o) === String(value) ? " selected" : ""}>${esc(o)}</option>`
         ).join("")}</select>`;
+      } else if (kind === "speed") {
+        control = `<input data-t="${k}" type="number" min="0.5" max="2" step="0.05" ` +
+          `value="${esc(value ?? 1)}" style="width:100%">`;
       } else if (kind === "check") {
         control = `<input data-t="${k}" type="checkbox"${value ? " checked" : ""}>`;
       } else {
