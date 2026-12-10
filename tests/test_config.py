@@ -641,3 +641,18 @@ class TestModelEndpointsAreConfinedToTheFile:
         from_the_file = self._settings(tmp_path)
         assert "elsewhere.example" in allowed_api_base_hosts(already_running)
         assert "elsewhere.example" not in allowed_api_base_hosts(from_the_file)
+
+
+def test_manager_picks_each_tiers_primary_and_keeps_its_tuning(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    answers = {
+        "triage": {"source": "manager", "chain": [{"provider": "openrouter", "model": "vendor/small"}]},
+        "summary": None,
+    }
+    monkeypatch.setenv("PODAGENT_OPENROUTER_API_KEY", "test-key")
+    with patch("podcast_agent.config.resolve_llm", lambda app, task, d: answers.get(task)):
+        cfg = load_settings(Path("config.yaml"))
+    assert cfg.llm.tiers["tier0"].primary.model == "vendor/small"
+    assert cfg.llm.tiers["tier0"].primary.max_tokens == 900  # config.yaml's tuning survives the merge
+    assert cfg.llm.tiers["tier1"].primary.model == "qwen/qwen3.8-27b"  # no answer: config stands

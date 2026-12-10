@@ -27,6 +27,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from podcast_agent.llm_client import resolve as resolve_llm  # noqa: E402
+
 DEFAULT_CONFIG_FILE = "config.yaml"
 
 
@@ -724,6 +726,34 @@ class _OverridesSource(PydanticBaseSettingsSource):
         return self._overrides
 
 
+class _ManagerSource(PydanticBaseSettingsSource):
+    """The homelab LLM manager's choice of model for each tier, ranked below the
+    environment and above console overrides and config.yaml.
+
+    Only the primary endpoint's provider and model change: deep-merging keeps the
+    tier's temperature, max_tokens and extra_params from config.yaml, which are
+    tuned to that model family (see the notes there on truncated JSON). The
+    manager's later chain entries are not used; this app's own `fallbacks` stay
+    in charge. ASR and TTS stay local config — they are tied to what the host can
+    run. Manager unreachable: its last answer from disk; never answered: nothing.
+    """
+
+    TIERS = {"tier0": "triage", "tier1": "summary"}
+
+    def get_field_value(self, field: Any, field_name: str) -> tuple[Any, str, bool]:
+        raise NotImplementedError  # unused: the whole document is supplied via __call__
+
+    def __call__(self) -> dict[str, Any]:
+        cache_dir = os.environ.get("LLM_MANAGER_CACHE_DIR", "/data")
+        tiers: dict[str, Any] = {}
+        for tier, task in self.TIERS.items():
+            answer = resolve_llm("podcast-digest", task, cache_dir)
+            step = ((answer or {}).get("chain") or [{}])[0]
+            if step.get("provider") in {p.value for p in Provider} and step.get("model"):
+                tiers[tier] = {"primary": {"provider": step["provider"], "model": step["model"]}}
+        return {"llm": {"tiers": tiers}} if tiers else {}
+
+
 #: Set by load_settings() before the model is constructed. Module state is the
 #: only way to parameterise a pydantic-settings source at class level.
 _active_yaml_path: Path = Path(DEFAULT_CONFIG_FILE)
@@ -807,8 +837,8 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
-        # Precedence: init args > env > .env > console overrides > config.yaml
-        # > defaults.
+        # Precedence: init args > env > .env > LLM manager > console overrides >
+        # config.yaml > defaults.
         #
         # Overrides sit below the environment on purpose. They are edited from a
         # browser; deployment topology (where the database is, which machine
@@ -818,6 +848,7 @@ class Settings(BaseSettings):
             init_settings,
             env_settings,
             dotenv_settings,
+            _ManagerSource(settings_cls),
             _OverridesSource(settings_cls, _active_overrides),
             _YamlSource(settings_cls, _active_yaml_path),
             file_secret_settings,

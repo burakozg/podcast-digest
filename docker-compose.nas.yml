@@ -59,6 +59,8 @@ services:
     environment:
       # Logs in local time; the scheduler has its own configured timezone.
       TZ: Europe/Stockholm
+      # The homelab LLM manager picks the triage and summary models.
+      LLM_MANAGER_URL: http://llm-manager:8080
       # Cut cumulative memory pressure within one process lifetime.
       #
       # The container was OOM-killed with only ~460-760 MB resident, so the
