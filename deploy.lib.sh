@@ -296,8 +296,41 @@ nas_build_labels() {
   printf -- '--label org.opencontainers.image.created=%s ' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 
+# nas_require_clean <repo-dir>
+#
+# Refuses to ship a tree with uncommitted changes: the image would be labelled
+# `<sha>-dirty` and the status page would then show it as drift for ever, because
+# no commit can ever match it. Commit first, then deploy. For a deliberate test
+# deploy, NAS_ALLOW_DIRTY=1 ./deploy ... ships it anyway (and it stays labelled).
+nas_require_clean() {
+  local ctx="$1"
+  git -C "$ctx" rev-parse HEAD >/dev/null 2>&1 || return 0
+  git -C "$ctx" diff --quiet HEAD 2>/dev/null && return 0
+  [ "${NAS_ALLOW_DIRTY:-}" = 1 ] && { echo "! shipping uncommitted changes (NAS_ALLOW_DIRTY=1)" >&2; return 0; }
+  git -C "$ctx" status --short | head -10 >&2
+  die "uncommitted changes in ${ctx}: commit first, or set NAS_ALLOW_DIRTY=1 for a test deploy."
+}
+
+# nas_refresh_status
+#
+# After a deploy the status page would otherwise show the old revision and the
+# old uncommitted counts until the next 30-minute run. Ask the server to collect
+# now, then send the Mac's source state. Best effort and quiet: a failure here
+# must never fail a deploy that worked.
+nas_refresh_status() {
+  local h="" d
+  for d in "$PWD/../homelab" "$PWD/.." "$PWD"; do
+    [ -x "$d/status.sh" ] && [ -d "$d/status" ] && { h="$d"; break; }
+  done
+  [ -n "$h" ] || return 0
+  nas_ssh "sudo -n systemctl start --no-block homelab-status.service" >/dev/null 2>&1 || true
+  ( sleep 40; "$h/status.sh" --fast >/dev/null 2>&1 ) >/dev/null 2>&1 &
+  echo "(status page refresh queued)"
+}
+
 nas_ship_image() {
   local tag="$1" ctx="$2"
+  nas_require_clean "$ctx"
   echo "== building ${tag} for ${NAS_PLATFORM} =="
   docker info >/dev/null 2>&1 || die "Docker isn't running. Start Docker Desktop."
   docker buildx build --platform "$NAS_PLATFORM" -t "$tag" --load \
@@ -348,6 +381,7 @@ nas_compose_up() {
     || die "compose up failed on the NAS."
   # shellcheck disable=SC2086
   nas_ssh "cd '${NAS_APP_DIR}' && ${NAS_DOCKER_ENV} '${NAS_DOCKER_BIN}' compose ${files} ps --format 'table {{.Name}}\t{{.Status}}'"
+  nas_refresh_status
 }
 
 # nas_wait_reachable <name> <url> [path] [ok-pattern] [tries]
