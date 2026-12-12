@@ -1,7 +1,7 @@
 # Pinned by digest so a rebuild is reproducible (§10.2 supply chain).
 # Refresh with:
 #   docker buildx imagetools inspect python:3.12-slim | head
-FROM python:3.12-slim@sha256:57cd7c3a7a273101a6485ba99423ee568157882804b1124b4dd04266317710de AS base
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 # ffmpeg is required by faster-whisper to decode podcast audio. tini gives the
 # container a real init so SIGTERM reaches uvicorn and shutdown is graceful.

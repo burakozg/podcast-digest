@@ -53,6 +53,7 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from datetime import UTC, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +120,8 @@ class Item:
     starred: bool
     read_at: str | None
     video: bool
+    #: The score the console shows: final if summarised, else the triage guess.
+    score: int | None = None
 
     @property
     def key(self) -> str:
@@ -143,7 +146,8 @@ def _lines(item: Item) -> list[str]:
     """
     box = "x" if item.read_at else " "
     star = "x" if item.starred else " "
-    meta = " · ".join(part for part in (item.show, _day(item.published_at)) if part)
+    points = f"{item.score}/10" if item.score is not None else ""
+    meta = " · ".join(part for part in (item.show, _day(item.published_at), points) if part)
     return [
         f"- [{box}] [[{item.note_path}|{_label(item.title)}]]",
         f"  {meta}",
@@ -151,7 +155,49 @@ def _lines(item: Item) -> list[str]:
     ]
 
 
-def render(*, unread: list[Item], recently_read: list[Item], unread_total: int) -> str:
+def _by_points(items: list[Item]) -> list[Item]:
+    """Highest score first; unscored last; ties keep their newest-first order."""
+    return sorted(items, key=lambda item: -(item.score if item.score is not None else -1))
+
+
+def _weeks(items: list[Item], tz: tzinfo) -> list[tuple[str, list[Item]]]:
+    """``[(heading, items)]``, newest week first, each week best score first.
+
+    A week is the ISO week of the publication date in the reader's timezone,
+    which is how the weekly digests are cut, so "Week 49" here is the same
+    week as ``podcast-digest-2026-W49``. Undated items come last.
+    """
+    groups: dict[tuple[int, int], list[Item]] = {}
+    undated: list[Item] = []
+    for item in items:
+        moment = parse_iso(item.published_at)
+        if moment is None:
+            undated.append(item)
+            continue
+        year, week, _ = moment.astimezone(tz).isocalendar()
+        groups.setdefault((year, week), []).append(item)
+
+    out: list[tuple[str, list[Item]]] = []
+    for year, week in sorted(groups, reverse=True):
+        start = parse_iso(groups[(year, week)][0].published_at)
+        assert start is not None
+        local = start.astimezone(tz)
+        first = (local - timedelta(days=local.isocalendar()[2] - 1)).date()
+        last = first + timedelta(days=6)
+        label = f"{first:%d %b} - {last:%d %b %Y}"
+        out.append((f"Week {week:02d} · {label}", _by_points(groups[(year, week)])))
+    if undated:
+        out.append(("Undated", _by_points(undated)))
+    return out
+
+
+def render(
+    *,
+    unread: list[Item],
+    recently_read: list[Item],
+    unread_total: int,
+    tz: tzinfo = UTC,
+) -> str:
     """The note as we would write it fresh: frontmatter, title, our region.
 
     Only the region between the ownership markers is replaced on a later run
@@ -170,9 +216,15 @@ def render(*, unread: list[Item], recently_read: list[Item], unread_total: int) 
     for heading, items in (("Podcasts", podcasts), ("Videos", videos)):
         if not items:
             continue
-        body += ["", f"## {heading} · {len(items)}", ""]
-        for item in items:
-            body += _lines(item)
+        body += ["", f"## {heading} · {len(items)}"]
+        if video_section := heading == "Videos":
+            body += [""]
+            for item in items:
+                body += _lines(item)
+        for week, in_week in [] if video_section else _weeks(items, tz):
+            body += ["", f"### {week} · {len(in_week)}", ""]
+            for item in in_week:
+                body += _lines(item)
 
     hidden = unread_total - len(unread)
     if hidden > 0:
@@ -272,6 +324,13 @@ def _note_path(
     return vault.vault_path(Path(EPISODES_DIR) / show_folder(episode) / f"{name}.md")
 
 
+def _score(episode: Doc) -> int | None:
+    final = (episode.get("tier1") or {}).get("relevance_score")
+    if final is None:
+        final = (episode.get("tier0") or {}).get("relevance_guess")
+    return int(final) if final is not None else None
+
+
 def _item(episode: Doc, note_path: str) -> Item:
     return Item(
         episode_id=str(episode["_id"]),
@@ -282,6 +341,7 @@ def _item(episode: Doc, note_path: str) -> Item:
         starred=bool(episode.get("starred")),
         read_at=episode.get("read_at") or None,
         video=str(episode.get("origin") or "") == IMPORTED_ORIGIN,
+        score=_score(episode),
     )
 
 
@@ -433,7 +493,8 @@ async def sync_reading_queue(
         )
 
         merged = merge_owned_section(
-            current, render(unread=unread, recently_read=recent, unread_total=unread_total)
+            current,
+            render(unread=unread, recently_read=recent, unread_total=unread_total, tz=settings.tz),
         )
         # Nothing to say is not a reason to write: an unchanged note would still
         # be a new revision, and every device replicating this vault would pull

@@ -730,12 +730,13 @@ class _ManagerSource(PydanticBaseSettingsSource):
     """The homelab LLM manager's choice of model for each tier, ranked below the
     environment and above console overrides and config.yaml.
 
-    Only the primary endpoint's provider and model change: deep-merging keeps the
+    Only the primary endpoint's provider and model change (and `asr.model`): deep-merging keeps the
     tier's temperature, max_tokens and extra_params from config.yaml, which are
     tuned to that model family (see the notes there on truncated JSON). The
     manager's later chain entries are not used; this app's own `fallbacks` stay
-    in charge. ASR and TTS stay local config — they are tied to what the host can
-    run. Manager unreachable: its last answer from disk; never answered: nothing.
+    in charge. TTS stays local config, as do the speech host's backend and device; only the
+    ASR model name comes from the manager (it must match what the speech server
+    has loaded, which is why it is kept in one place). Manager unreachable: its last answer from disk; never answered: nothing.
     """
 
     TIERS = {"tier0": "triage", "tier1": "summary"}
@@ -751,7 +752,14 @@ class _ManagerSource(PydanticBaseSettingsSource):
             step = ((answer or {}).get("chain") or [{}])[0]
             if step.get("provider") in {p.value for p in Provider} and step.get("model"):
                 tiers[tier] = {"primary": {"provider": step["provider"], "model": step["model"]}}
-        return {"llm": {"tiers": tiers}} if tiers else {}
+        out: dict[str, Any] = {"llm": {"tiers": tiers}} if tiers else {}
+        # The speech model, by the id the speech server has loaded. Only the model
+        # name: backend, device and the rest stay config (they describe the host).
+        asr = resolve_llm("podcast-digest", "transcribe", cache_dir)
+        step = ((asr or {}).get("chain") or [{}])[0]
+        if step.get("provider") == "local" and step.get("model"):
+            out["asr"] = {"model": step["model"]}
+        return out
 
 
 #: Set by load_settings() before the model is constructed. Module state is the

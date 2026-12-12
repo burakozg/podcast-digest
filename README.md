@@ -630,6 +630,21 @@ description and labelled `description_only`, so you can always see what you got.
 Archive backfill needs `asr_enabled` before it will transcribe. One toggle should not be able to turn a
 five-hour archive walk into a three-thousand-hour one.
 
+### Which model a tier uses: the homelab LLM manager
+
+The primary model of `tier0` (triage) and `tier1` (summary) comes from [`llm-manager`](https://github.com/burakozg/homelab/tree/main/llm-manager),
+one registry that maps kinds of AI work to models for every app (tasks
+`podcast-digest/triage` and `podcast-digest/summary`). It is a settings source
+ranked **below the environment and above the console's overrides and
+`config.yaml`**. Only the primary's provider and model change: deep-merging keeps
+the tier's `temperature`, `max_tokens` and `extra_params` from `config.yaml`, which
+are tuned to the model family, and `fallbacks` stay this app's own. Applies at
+start-up; manager down means its last answer cached in `/data`, then `config.yaml`.
+Without `LLM_MANAGER_URL` it does nothing, so a copy running outside the homelab behaves as before.
+The speech model *name* (`asr.model`, task `transcribe`) comes from the manager too;
+it must match what the speech server has loaded. Text-to-speech and the rest of `asr`
+(backend, device) stay in this config. Code: `_ManagerSource` in `podcast_agent/config.py`.
+
 ### Switching a tier between local and cloud
 
 Provider is config-only. Each tier has an ordered chain and its own timeout:
@@ -895,6 +910,10 @@ vault:
 scheduler:
   reading_queue_cron: "*/15 * * * *"
 ```
+
+In the note, unread podcasts are grouped by ISO week (the same weeks as the
+weekly digests), newest week first, and ordered within a week by score, highest
+first, with the score shown beside the date. Videos stay in one list.
 
 `POST /api/v1/vault/reading-queue` runs the same pass on demand.
 

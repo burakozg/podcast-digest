@@ -409,6 +409,32 @@ class TestParsingAndRendering:
         assert marks == {"11 podcasts/episodes/show/note.md": {"read": False, "starred": False}}
         assert "]]\n  Show · 18 Sep 2026\n\t- [ ] ⭐" in note
 
+    def test_podcasts_are_grouped_by_week_and_ordered_by_points(self) -> None:
+        def make(n: str, day: str, score: int | None) -> Item:
+            return Item(
+                episode_id=n,
+                title=f"T{n}",
+                show="Show",
+                published_at=f"2026-{day}T12:00:00+00:00",
+                note_path=f"11 podcasts/episodes/Show/{n}.md",
+                starred=False,
+                read_at=None,
+                video=False,
+                score=score,
+            )
+
+        items = [
+            make("a", "11-30", 6),  # Monday of W49
+            make("b", "12-04", 9),  # W49, best
+            make("c", "12-04", None),  # W49, unscored goes last
+            make("d", "11-26", 7),  # W48
+        ]
+        note = render(unread=items, recently_read=[], unread_total=4)
+
+        assert note.index("### Week 49 · 30 Nov - 06 Dec 2026 · 3") < note.index("### Week 48")
+        assert note.index("/b.md") < note.index("/a.md") < note.index("/c.md") < note.index("/d.md")
+        assert "Show · 04 Dec 2026 · 9/10" in note
+
     def test_indentation_is_not_what_decides_meaning(self) -> None:
         note = "- [x] [[a/b.md|T]] · Show\n  - [x] ⭐\n"
         assert parse(note) == {"a/b.md": {"read": True, "starred": True}}

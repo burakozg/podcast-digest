@@ -656,3 +656,14 @@ def test_manager_picks_each_tiers_primary_and_keeps_its_tuning(tmp_path, monkeyp
     assert cfg.llm.tiers["tier0"].primary.model == "vendor/small"
     assert cfg.llm.tiers["tier0"].primary.max_tokens == 900  # config.yaml's tuning survives the merge
     assert cfg.llm.tiers["tier1"].primary.model == "qwen/qwen3.8-27b"  # no answer: config stands
+
+
+def test_manager_picks_the_asr_model_name_only(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    answers = {"transcribe": {"source": "manager", "chain": [{"provider": "local", "model": "Systran/faster-whisper-small.en"}]}}
+    monkeypatch.setenv("PODAGENT_OPENROUTER_API_KEY", "test-key")
+    with patch("podcast_agent.config.resolve_llm", lambda app, task, d: answers.get(task)):
+        cfg = load_settings(Path("config.yaml"))
+    assert cfg.asr.model == "Systran/faster-whisper-small.en"
+    assert cfg.asr.backend == "local"  # everything but the name stays config

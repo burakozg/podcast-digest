@@ -131,7 +131,7 @@ services:
   couchdb-podcast:
     # Dedicated instance for this service — deliberately NOT the tasting-log
     # CouchDB (v1 decision).
-    image: couchdb:3@sha256:7feb744b60195233219f3fa801cbc2384efa24b28c76a5d1f3e93efe6557f921
+    image: couchdb:3@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17
     container_name: couchdb-podcast
     restart: unless-stopped
     environment:

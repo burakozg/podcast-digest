@@ -236,7 +236,7 @@ llm:
         # 404 "No endpoints found". It sat here harmlessly for months as a
         # fallback that a local-only tier could never reach. Check an id against
         # https://openrouter.ai/api/v1/models before putting it in a chain.
-        model: meta-llama/llama-3.1-8b-instruct
+        model: mistralai/mistral-small-3.2-24b-instruct
         temperature: 0.0
         # Left unset, the provider's own default truncated replies mid-JSON:
         # the call is billed and the answer is unusable.
