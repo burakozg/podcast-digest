@@ -745,7 +745,7 @@ class _ManagerSource(PydanticBaseSettingsSource):
         raise NotImplementedError  # unused: the whole document is supplied via __call__
 
     def __call__(self) -> dict[str, Any]:
-        cache_dir = os.environ.get("LLM_MANAGER_CACHE_DIR", "/data")
+        cache_dir = os.environ.get("LLM_MANAGER_CACHE_DIR", "/data/work/cache/llm")
         tiers: dict[str, Any] = {}
         for tier, task in self.TIERS.items():
             answer = resolve_llm("podcast-digest", task, cache_dir)
