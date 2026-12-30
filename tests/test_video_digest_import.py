@@ -27,10 +27,13 @@ from podcast_agent.digest.generate import DigestGenerator
 from podcast_agent.entities import aggregate
 from podcast_agent.ingest.video_digest import (
     _REFRESHED,
+    PDF_SHOW_SLUG,
     SHOW_SLUG,
     VideoDigestImporter,
     _episode_doc,
+    _pdf_doc,
 )
+from podcast_agent.reading_queue import _item, render
 from podcast_agent.state import (
     ACTIVE_STATUSES,
     ALLOWED_TRANSITIONS,
@@ -80,6 +83,31 @@ def _importer(settings: Settings, store: MemoryStore) -> VideoDigestImporter:
 
 def _mock_export(*pages: dict[str, Any]) -> None:
     respx.get(f"{BASE}/videos").mock(side_effect=[httpx.Response(200, json=page) for page in pages])
+    _mock_pdfs()
+
+
+def _mock_pdfs(*items: dict[str, Any]) -> None:
+    respx.get(f"{BASE}/items", params={"kind": "pdf"}).mock(
+        return_value=httpx.Response(200, json={"items": list(items), "next": None})
+    )
+
+
+def _pdf(**metadata: Any) -> dict[str, Any]:
+    return {
+        "id": "pdf:abc",
+        "kind": "pdf",
+        "item_key": "abc",
+        "note_path": "15 PDFs/A Paper.md",
+        "written_at": "2026-08-03T10:00:00+00:00",
+        "metadata": {"title": "paper", "via": "upload", **metadata},
+        "digest": {
+            "title": "A Paper",
+            "tldr": "Short.",
+            "summary_md": "Prose.",
+            "key_points": ["A point"],
+            "relevance": "high",
+        },
+    }
 
 
 def _page(videos: list[dict[str, Any]], nxt: dict[str, str] | None = None) -> dict[str, Any]:
@@ -375,3 +403,36 @@ class TestTheDateShownIsTheVideosOwn:
         """`published_at` is in `_REFRESHED`, so the 28 already-imported rows
         are corrected by the next poll rather than needing a migration."""
         assert "published_at" in _REFRESHED
+
+
+class TestPdfs:
+    @respx.mock
+    @pytest.mark.asyncio
+    async def test_imported_under_their_own_show(
+        self, settings: Settings, store: MemoryStore
+    ) -> None:
+        _mock_export(_page([]))
+        _mock_pdfs(_pdf())
+
+        stats = await _importer(settings, store).run()
+
+        assert stats.created == 1
+        assert await store.get(podcast_doc_id(PDF_SHOW_SLUG)) is not None
+        doc = await store.get(episode_doc_id(PDF_SHOW_SLUG, "pdf:abc"))
+        assert doc is not None
+        assert doc["origin"] == IMPORTED_ORIGIN
+        assert doc["title"] == "A Paper"
+        assert doc["published_at"] == "2026-08-03T10:00:00+00:00"
+        assert doc["source_note_path"] == "15 PDFs/A Paper.md"
+        assert doc["link"] == ""
+
+    def test_a_linked_pdf_keeps_its_url(self) -> None:
+        doc = _pdf_doc(_pdf(via="link", source_urls=["https://example.com/a.pdf"]))
+        assert doc["link"] == "https://example.com/a.pdf"
+
+    def test_the_unread_queue_lists_it_under_pdfs(self) -> None:
+        item = _item(_pdf_doc(_pdf()), "15 PDFs/A Paper.md")
+        note = render(unread=[item], recently_read=[], unread_total=1)
+        assert "## PDFs · 1" in note
+        assert "## Videos" not in note
+        assert "[[15 PDFs/A Paper.md|A Paper]]" in note

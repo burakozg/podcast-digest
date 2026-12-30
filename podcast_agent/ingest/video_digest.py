@@ -1,5 +1,9 @@
 """Mirror video-digest's finished summaries in, as read-only episodes.
 
+video-digest is now called intake-digest and summarises PDFs too. Videos come
+from its `GET /videos`, PDFs from `GET /items?kind=pdf`, each under its own
+synthetic show.
+
 video-digest summarises videos and writes its own vault notes. This app is
 used purely as the **reader** for them: `/admin/episodes` already has
 read/unread, starring, search and export, and none of that exists in the
@@ -30,6 +34,7 @@ the rest of this ingest package already does.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -48,6 +53,10 @@ log = get_logger(__name__)
 #: The synthetic show every imported video hangs off.
 SHOW_SLUG = "video-digest"
 SHOW_NAME = "Video Digest"
+
+#: The synthetic show every imported PDF hangs off.
+PDF_SHOW_SLUG = "pdf-digest"
+PDF_SHOW_NAME = "PDFs"
 
 #: Rows per request. video-digest caps at 200.
 PAGE = 50
@@ -126,27 +135,35 @@ def _published_at(video: dict[str, Any]) -> str | None:
     return video.get("written_at")
 
 
-def _episode_doc(video: dict[str, Any]) -> Doc:
-    metadata = video.get("metadata") or {}
-    digest = video.get("digest") or {}
-    video_id = str(video.get("video_id") or "")
-    # The row id, not the bare video id: it is what video-digest's own export
-    # is keyed by, and it is adapter-qualified, so a future non-YouTube
-    # adapter cannot collide with a YouTube id.
-    guid = str(video.get("id") or video_id)
+def _doc(
+    row: dict[str, Any],
+    *,
+    slug: str,
+    show: str,
+    title: str,
+    link: str,
+    published_at: str | None,
+    duration_s: Any,
+) -> Doc:
+    """The read-only episode shape both kinds share."""
+    digest = row.get("digest") or {}
+    # The row id, not the bare video id: it is what the export is keyed by, and
+    # it is adapter-qualified, so a future non-YouTube adapter cannot collide
+    # with a YouTube id.
+    guid = str(row.get("id") or row.get("video_id") or "")
     return {
-        "_id": episode_doc_id(SHOW_SLUG, guid),
+        "_id": episode_doc_id(slug, guid),
         "type": "episode",
         "origin": IMPORTED_ORIGIN,
         "status": EpisodeStatus.IMPORTED.value,
-        "podcast_slug": SHOW_SLUG,
-        "podcast_name": SHOW_NAME,
+        "podcast_slug": slug,
+        "podcast_name": show,
         "guid": guid,
-        "title": html_to_text(str(metadata.get("title") or ""), max_chars=500) or "(untitled)",
-        "link": safe_url(f"https://www.youtube.com/watch?v={video_id}") or "",
+        "title": html_to_text(title, max_chars=500) or "(untitled)",
+        "link": safe_url(link) or "",
         "description_raw": str(digest.get("tldr") or ""),
-        "published_at": _published_at(video),
-        "duration_s": metadata.get("duration_s"),
+        "published_at": published_at,
+        "duration_s": duration_s,
         "tier1": _summary_fields(digest),
         # Explicitly null rather than absent: `_awaiting_digest` and the
         # console both read it, and Mango cannot match a missing field.
@@ -159,10 +176,43 @@ def _episode_doc(video: dict[str, Any]) -> Doc:
         # (signals.collect selects on `{"$exists": True}`, which a null would
         # match), no archive_month.
         "source_app": "video-digest",
-        "source_note_path": video.get("note_path"),
+        "source_note_path": row.get("note_path"),
         "created_at": iso_now(),
         "updated_at": iso_now(),
     }
+
+
+def _episode_doc(video: dict[str, Any]) -> Doc:
+    metadata = video.get("metadata") or {}
+    video_id = str(video.get("video_id") or "")
+    return _doc(
+        video,
+        slug=SHOW_SLUG,
+        show=SHOW_NAME,
+        title=str(metadata.get("title") or ""),
+        link=f"https://www.youtube.com/watch?v={video_id}",
+        published_at=_published_at(video),
+        duration_s=metadata.get("duration_s"),
+    )
+
+
+def _pdf_doc(item: dict[str, Any]) -> Doc:
+    """A PDF row from `/items`. Only a PDF added by link has somewhere to
+    point, and none has a publication date, so it is dated by when its summary
+    was first written."""
+    metadata = item.get("metadata") or {}
+    digest = item.get("digest") or {}
+    urls = metadata.get("source_urls") or [""]
+    title = str(digest.get("title") or metadata.get("title") or "")
+    return _doc(
+        item,
+        slug=PDF_SHOW_SLUG,
+        show=PDF_SHOW_NAME,
+        title=title,
+        link=str(urls[0]),
+        published_at=item.get("written_at"),
+        duration_s=None,
+    )
 
 
 #: What a re-import refreshes. Everything absent from this list is the
@@ -209,7 +259,7 @@ async def _upsert(store: Store, doc: Doc) -> str:
     return "updated" if changed else "unchanged"
 
 
-async def ensure_show(store: Store) -> None:
+async def ensure_show(store: Store, slug: str = SHOW_SLUG, name: str = SHOW_NAME) -> None:
     """The `type: "podcast"` doc, so the console's show filter lists it.
 
     `overrides.enabled: false` matters: `FeedIngester.run` polls every enabled
@@ -217,7 +267,7 @@ async def ensure_show(store: Store) -> None:
     `feed_url` and `overrides.feed_url` are kept identical so
     `seed_podcast_docs` never rewrites the doc.
     """
-    doc_id = podcast_doc_id(SHOW_SLUG)
+    doc_id = podcast_doc_id(slug)
     if await store.get(doc_id) is not None:
         return
     placeholder = "https://video-digest.invalid/not-a-feed"
@@ -225,12 +275,12 @@ async def ensure_show(store: Store) -> None:
         {
             "_id": doc_id,
             "type": "podcast",
-            "slug": SHOW_SLUG,
-            "name": SHOW_NAME,
+            "slug": slug,
+            "name": name,
             "feed_url": placeholder,
             "source": "console",
             "overrides": {
-                "name": SHOW_NAME,
+                "name": name,
                 "feed_url": placeholder,
                 # Never polled: the episodes arrive by import, and the URL
                 # above resolves nowhere on purpose.
@@ -244,7 +294,7 @@ async def ensure_show(store: Store) -> None:
             "created_at": iso_now(),
         }
     )
-    log.info("video_digest.show_created", slug=SHOW_SLUG)
+    log.info("video_digest.show_created", slug=slug)
 
 
 class VideoDigestImporter:
@@ -261,35 +311,22 @@ class VideoDigestImporter:
         return bool(cfg.enabled and cfg.base_url and self._api_key())
 
     async def run(self) -> ImportStats:
-        """One pass: page through the export, upsert each row."""
+        """One pass: page through both exports, upsert each row."""
         cfg = self._settings.video_digest
         if not self.configured():
             log.info("video_digest.skipped", reason="not configured")
             return ImportStats()
 
         await ensure_show(self._store)
-        stats = ImportStats()
-        params: dict[str, Any] = {"limit": PAGE}
+        await ensure_show(self._store, PDF_SHOW_SLUG, PDF_SHOW_NAME)
 
         async with httpx.AsyncClient(
             base_url=str(cfg.base_url).rstrip("/"),
             headers={"X-API-Key": self._api_key() or ""},
             timeout=cfg.timeout_s,
         ) as client:
-            for _ in range(MAX_PAGES):
-                response = await client.get("/videos", params=params)
-                response.raise_for_status()
-                body = response.json()
-                videos = body.get("videos") or []
-                for video in videos:
-                    outcome = await _upsert(self._store, _episode_doc(video))
-                    stats = stats.plus(fetched=1, **{outcome: 1})
-                nxt = body.get("next")
-                if not nxt:
-                    break
-                # httpx encodes these; the `+` in a `+00:00` offset must not
-                # reach the wire raw, or it decodes as a space server-side.
-                params = {"limit": PAGE, "since": nxt["since"], "since_id": nxt["since_id"]}
+            stats = await self._pull(client, "/videos", {}, "videos", _episode_doc, ImportStats())
+            stats = await self._pull(client, "/items", {"kind": "pdf"}, "items", _pdf_doc, stats)
 
         log.info(
             "video_digest.imported",
@@ -298,4 +335,30 @@ class VideoDigestImporter:
             updated=stats.updated,
             unchanged=stats.unchanged,
         )
+        return stats
+
+    async def _pull(
+        self,
+        client: httpx.AsyncClient,
+        path: str,
+        query: dict[str, str],
+        key: str,
+        to_doc: Callable[[dict[str, Any]], Doc],
+        stats: ImportStats,
+    ) -> ImportStats:
+        """Page through one export."""
+        params: dict[str, Any] = {**query, "limit": PAGE}
+        for _ in range(MAX_PAGES):
+            response = await client.get(path, params=params)
+            response.raise_for_status()
+            body = response.json()
+            for row in body.get(key) or []:
+                outcome = await _upsert(self._store, to_doc(row))
+                stats = stats.plus(fetched=1, **{outcome: 1})
+            nxt = body.get("next")
+            if not nxt:
+                break
+            # httpx encodes these; the `+` in a `+00:00` offset must not reach
+            # the wire raw, or it decodes as a space server-side.
+            params = {**query, "limit": PAGE, "since": nxt["since"], "since_id": nxt["since_id"]}
         return stats

@@ -305,6 +305,11 @@ status `IMPORTED`, and on both axes it is invisible to everything that acts:
   mention. video-digest already wrote that note, and a second copy is exactly
   what this design exists to avoid. Each summary lives in the vault once.
 
+PDF summaries come across the same way (from `GET /items?kind=pdf`), as a
+second synthetic podcast, **PDFs**, with their own section in the unread queue.
+A PDF has no publication date, so it is dated by when it was summarised, and
+only one added by link has a link to the original.
+
 **Your marks are yours.** A re-import refreshes the title and the summary and
 never touches `read_at`, `starred` or your feedback — otherwise the next hourly
 poll would quietly mark everything unread again.

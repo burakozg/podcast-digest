@@ -61,6 +61,7 @@ from .config import Settings
 from .db import ConflictError, Doc, NotFoundError, Store, typed_sort, update_doc
 from .digest.episode_notes import pinned_episode_names, show_folder
 from .feedback import set_read, set_starred
+from .ingest.video_digest import PDF_SHOW_SLUG
 from .logging_setup import get_logger
 from .notes import EPISODES_DIR, KEY_PREFIX, merge_owned_section, wrap
 from .state import IMPORTED_ORIGIN
@@ -122,6 +123,7 @@ class Item:
     video: bool
     #: The score the console shows: final if summarised, else the triage guess.
     score: int | None = None
+    pdf: bool = False
 
     @property
     def key(self) -> str:
@@ -212,16 +214,17 @@ def render(
     ]
 
     videos = [item for item in unread if item.video]
-    podcasts = [item for item in unread if not item.video]
-    for heading, items in (("Podcasts", podcasts), ("Videos", videos)):
+    pdfs = [item for item in unread if item.pdf]
+    podcasts = [item for item in unread if not item.video and not item.pdf]
+    for heading, items in (("Podcasts", podcasts), ("Videos", videos), ("PDFs", pdfs)):
         if not items:
             continue
         body += ["", f"## {heading} · {len(items)}"]
-        if video_section := heading == "Videos":
+        if flat := heading != "Podcasts":
             body += [""]
             for item in items:
                 body += _lines(item)
-        for week, in_week in [] if video_section else _weeks(items, tz):
+        for week, in_week in [] if flat else _weeks(items, tz):
             body += ["", f"### {week} · {len(in_week)}", ""]
             for item in in_week:
                 body += _lines(item)
@@ -332,6 +335,8 @@ def _score(episode: Doc) -> int | None:
 
 
 def _item(episode: Doc, note_path: str) -> Item:
+    imported = str(episode.get("origin") or "") == IMPORTED_ORIGIN
+    pdf = imported and episode.get("podcast_slug") == PDF_SHOW_SLUG
     return Item(
         episode_id=str(episode["_id"]),
         title=str(episode.get("title") or ""),
@@ -340,7 +345,8 @@ def _item(episode: Doc, note_path: str) -> Item:
         note_path=note_path,
         starred=bool(episode.get("starred")),
         read_at=episode.get("read_at") or None,
-        video=str(episode.get("origin") or "") == IMPORTED_ORIGIN,
+        video=imported and not pdf,
+        pdf=pdf,
         score=_score(episode),
     )
 
